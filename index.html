@@ -650,6 +650,7 @@ const I18N = {
     view:'Näkymä', viewHourglass:'Tiimalasi', viewPedigree:'Sukutaulu', viewDescendant:'Jälkeläiset', viewAll:'Kaikki', viewCard:'Perhe',
     cardEdit:'Muokkaa tietoja', cardSiblings:'Sisarukset', cardOtherChildren:'Muut lapset',
     cardMarried:'Vihitty', bornAbbr:'s.', diedAbbr:'k.',
+    datePlaceholder:'PP.KK.VVVV', badDate:'Anna päivämäärä muodossa PP.KK.VVVV, KK.VVVV tai VVVV.',
     startSet:'Aseta aloitushenkilöksi', startIs:'Aloitushenkilö', startGo:'Siirry aloitushenkilöön',
     startSaved:'{name} on nyt aloitushenkilö', startFailed:'Aloitushenkilön tallennus epäonnistui: {e}',
     generations:'Sukupolvet', search:'Etsi nimellä…', addPerson:'Lisää henkilö',
@@ -726,6 +727,7 @@ const I18N = {
     view:'View', viewHourglass:'Hourglass', viewPedigree:'Pedigree', viewDescendant:'Descendants', viewAll:'All', viewCard:'Family',
     cardEdit:'Edit details', cardSiblings:'Siblings', cardOtherChildren:'Other children',
     cardMarried:'Married', bornAbbr:'b.', diedAbbr:'d.',
+    datePlaceholder:'DD.MM.YYYY', badDate:'Enter the date as DD.MM.YYYY, MM.YYYY or YYYY.',
     startSet:'Set as start person', startIs:'Start person', startGo:'Go to start person',
     startSaved:'{name} is now the start person', startFailed:'Saving the start person failed: {e}',
     generations:'Generations', search:'Search by name…', addPerson:'Add person',
@@ -1524,10 +1526,34 @@ function renderTree(){
 // ============================================================================
 let cardTrail = [];
 
+// Stored dates are YYYYMMDD, YYYYMM or YYYY; anything else is shown as stored.
 function fmtDate(d){
   if (!d) return '';
-  const y = d.slice(0, 4), m = +d.slice(4, 6), day = +d.slice(6, 8);
-  return day ? `${day}.${m}.${y}` : m ? `${m}/${y}` : y;
+  if (!/^\d{4}(\d{2}){0,2}$/.test(d)) return d;
+  const y = d.slice(0, 4), m = d.slice(4, 6), day = d.slice(6, 8);
+  if (+day && +m) return `${day}.${m}.${y}`;
+  if (+m) return `${m}.${y}`;
+  return y;
+}
+// Accepts D.M.YYYY, M.YYYY, YYYY or the stored YYYYMMDD form; returns the stored form, or null.
+function parseDate(s){
+  s = (s || '').trim();
+  if (!s) return '';
+  if (/^\d{4}(\d{2}){0,2}$/.test(s)) return s;
+  const parts = s.split(/[.\/-]/).map(x => x.trim());
+  if (!parts.every(x => /^\d+$/.test(x))) return null;
+  const pad = (x) => x.padStart(2, '0');
+  if (parts.length === 3){
+    const [d, m, y] = parts;
+    if (y.length !== 4 || +m < 1 || +m > 12 || +d < 1 || +d > 31) return null;
+    return y + pad(m) + pad(d);
+  }
+  if (parts.length === 2){
+    const [m, y] = parts;
+    if (y.length !== 4 || +m < 1 || +m > 12) return null;
+    return y + pad(m);
+  }
+  return null;
 }
 function cvFact(abbr, date, place){
   const s = [fmtDate(date), place].filter(Boolean).join(' ');
@@ -1999,8 +2025,14 @@ function renderEditor(){
       let original = el.value;
       el.addEventListener('change', () => {
         if (el.value === original) return;
+        let value = el.value;
+        if (key === 'date'){
+          value = parseDate(el.value);
+          if (value === null){ alert(t('badDate')); el.value = original; return; }
+          el.value = fmtDate(value);
+        }
         pushUndo();
-        const upd = {}; upd[key] = el.value;
+        const upd = {}; upd[key] = value;
         state.g.updateEvent(ev.node, upd);
         original = el.value;
         renderTree();
@@ -2067,7 +2099,7 @@ function renderEvent(ev, idx){
     </div>
     <div class="row3" style="margin-top:6px">
       <div class="field"><label>${escapeHtml(t('eventDate'))}</label>
-        <input type="text" data-field="date" value="${escapeAttr(ev.date||'')}" placeholder="YYYYMMDD"></div>
+        <input type="text" data-field="date" value="${escapeAttr(fmtDate(ev.date))}" placeholder="${escapeAttr(t('datePlaceholder'))}"></div>
       <div class="field"><label>${escapeHtml(t('eventPlace'))}</label>
         <input type="text" data-field="place" value="${escapeAttr(ev.place||'')}"></div>
     </div>`;
@@ -2087,7 +2119,7 @@ function renderEvent(ev, idx){
   if (!isPhoto && !isNote && !isName){
     dateBlock = `<div class="row3">
       <div class="field"><label>${escapeHtml(t('eventDate'))}</label>
-        <input type="text" data-field="date" value="${escapeAttr(ev.date||'')}" placeholder="YYYYMMDD"></div>
+        <input type="text" data-field="date" value="${escapeAttr(fmtDate(ev.date))}" placeholder="${escapeAttr(t('datePlaceholder'))}"></div>
       <div class="field"><label>${escapeHtml(t('eventPlace'))}</label>
         <input type="text" data-field="place" value="${escapeAttr(ev.place||'')}"></div>
     </div>`;
