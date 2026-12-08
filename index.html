@@ -139,6 +139,8 @@
   .cv-facts .muted{color:var(--muted)}
   .cv-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;justify-content:center}
   .cv-actions button{min-height:38px}
+  .cv-docs{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:8px}
+  .doc-link{min-height:34px}
   .cv-family{background:var(--soft);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:6px}
   .cv-marr{font-size:12px;color:var(--muted);padding:0 4px}
   .cv-kids{display:flex;flex-direction:column;gap:6px;margin-left:18px;padding-left:10px;border-left:2px solid var(--line)}
@@ -687,6 +689,9 @@ const I18N = {
     photoAdded:'Kuva {p} tallennettu. Tallenna vielä sukupuu, niin kuva jää henkilölle.',
     photoNoStore:'Kuvalle ei ole tallennuspaikkaa. Yhdistä GitHub-repo tai valitse ensin kuvakansio.',
     photoAddFailed:'Kuvan lisäys epäonnistui: {e}',
+    addDoc:'Lisää tiedosto', docEvent:'Tiedosto', docTitlePrompt:'Tiedoston nimi sukupuussa:', docDefaultTitle:'Kantakortti',
+    docUploading:'Tallennetaan tiedostoa…', docAdded:'Tiedosto {p} tallennettu. Tallenna vielä sukupuu, niin tiedosto jää henkilölle.',
+    docAddFailed:'Tiedoston lisäys epäonnistui: {e}', docMissing:'Tiedostoa {file} ei löytynyt.',
     spouseDate:'Vihkimispäivä', spousePlace:'Vihkimispaikka',
     chooseSex:'Sukupuoli',
     untitledFile:'Nimetön sukupuu',
@@ -764,6 +769,9 @@ const I18N = {
     photoAdded:'Photo {p} stored. Save the tree too so the photo stays with the person.',
     photoNoStore:'There is nowhere to store the photo. Connect a GitHub repository or choose a photo folder first.',
     photoAddFailed:'Adding the photo failed: {e}',
+    addDoc:'Add file', docEvent:'File', docTitlePrompt:'Name of the file in the tree:', docDefaultTitle:'Kantakortti',
+    docUploading:'Saving file…', docAdded:'File {p} stored. Save the tree too so the file stays with the person.',
+    docAddFailed:'Adding the file failed: {e}', docMissing:'File {file} was not found.',
     spouseDate:'Marriage date', spousePlace:'Marriage place',
     chooseSex:'Sex',
     untitledFile:'Untitled family',
@@ -1642,9 +1650,11 @@ function renderCards(){
         ${death ? cvFact(t('diedAbbr'), death.date, death.place) : ''}
         ${occupations.length ? `<div>${escapeHtml(occupations.join(', '))}</div>` : ''}
       </div>
+      ${events.some(isDocEvent) ? `<div class="cv-docs">${events.filter(isDocEvent).map(docLinkHtml).join('')}</div>` : ''}
       <div class="cv-actions">
         <button class="primary" data-cv="edit">${escapeHtml(t('cardEdit'))}</button>
         <button data-cv="photo">📷 ${escapeHtml(t('addPhoto'))}</button>
+        <button data-cv="doc">📄 ${escapeHtml(t('addDoc'))}</button>
         ${startButtonHtml(id, 'data-cv="start"')}
       </div>
     </div>
@@ -1659,11 +1669,14 @@ function renderCards(){
 function setupCardView(){
   const box = document.getElementById('card-view');
   box.addEventListener('click', (e) => {
+    const doc = e.target.closest('[data-doc]');
+    if (doc){ openDocument(doc.dataset.doc); return; }
     const act = e.target.closest('[data-cv]');
     if (act){
       const a = act.dataset.cv;
       if (a === 'edit'){ renderEditor(); loadPhotos(); showMobileSheet(); }
       else if (a === 'photo') addPhotoTo(state.focusId, null);
+      else if (a === 'doc') addDocumentTo(state.focusId);
       else if (a === 'start') setStartPerson(state.focusId);
       else if (a === 'home') goToStart();
       else handleAddRelation(a, state.focusId, act);
@@ -1916,6 +1929,7 @@ function renderEditor(){
       <h3>${escapeHtml(state.g.displayName(p))} <span style="color:var(--muted);font-weight:400;font-size:12px">(${escapeHtml(id)})</span></h3>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
         <button id="btn-add-photo">📷 ${escapeHtml(t('addPhoto'))}</button>
+        <button id="btn-add-doc">📄 ${escapeHtml(t('addDoc'))}</button>
         ${startButtonHtml(id, 'id="btn-set-start"')}
       </div>
       <div class="row" style="margin-top:8px">
@@ -1996,6 +2010,8 @@ function renderEditor(){
     renderTree();
   });
   document.getElementById('btn-add-photo').addEventListener('click', () => addPhotoTo(id, null));
+  document.getElementById('btn-add-doc').addEventListener('click', () => addDocumentTo(id));
+  for (const b of ed.querySelectorAll('[data-doc]')) b.addEventListener('click', () => openDocument(b.dataset.doc));
   document.getElementById('btn-set-start').addEventListener('click', () => setStartPerson(id));
   document.getElementById('btn-add-event').addEventListener('click', () => {
     const tag = document.getElementById('f-add-event-type').value;
@@ -2134,8 +2150,16 @@ function renderEvent(ev, idx){
     noteBlock = `<div class="field"><label>${escapeHtml(t('eventNote'))}</label>
       <textarea data-field="notetext">${escapeHtml(ev.notetext||'')}</textarea></div>`;
   }
+  const isDoc = isDocEvent(ev);
+  if (isDoc){
+    noteBlock = `<div class="field"><label>${escapeHtml(t('eventMediaTitle'))}</label>
+        <input type="text" data-field="mediatitle" value="${escapeAttr(ev.mediatitle||'')}"></div>
+      <div style="margin-top:6px">${docLinkHtml(ev)}</div>
+      <div class="field" style="margin-top:6px"><label>${escapeHtml(t('eventNote'))}</label>
+        <textarea data-field="notetext">${escapeHtml(ev.notetext||'')}</textarea></div>`;
+  }
   return `<div class="event" data-idx="${idx}">
-    <header><span class="tag">${escapeHtml(t(tag)||tag)}</span>
+    <header><span class="tag">${escapeHtml(isDoc ? t('docEvent') : (t(tag)||tag))}</span>
       <button class="event-remove icon-btn">×</button></header>
     ${nameBlock}${dateBlock}${descBlock}${noteBlock}${photoBlock}
   </div>`;
@@ -2565,11 +2589,12 @@ function photoStore(){
 }
 
 // Must be called straight from a click: mobile browsers only open the picker inside a user gesture.
-function pickImageFile(){
+function pickImageFile(){ return pickFile('image/*'); }
+function pickFile(accept){
   return new Promise(resolve => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'image/*';
+    input.accept = accept;
     input.style.display = 'none';
     const done = (f) => { input.remove(); resolve(f); };
     input.onchange = () => done(input.files[0] || null);
@@ -2598,9 +2623,10 @@ async function preparePhoto(file){
   return { bytes: new Uint8Array(await blob.arrayBuffer()), ext: 'jpg' };
 }
 
+const fileSlug = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 function photoBaseName(p, id){
-  const slug = state.g.displayName(p).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  const slug = fileSlug(state.g.displayName(p));
   return slug ? `${slug}_${id}` : id;
 }
 
@@ -2655,6 +2681,104 @@ async function addPhotoTo(personId, ev){
   else state.g.addEvent(personId, { tag: 'PHOT', mediafilename: name });
   render();
   toast(t('photoAdded', { p: name }));
+}
+
+// ============================================================================
+// DOCUMENTS (e.g. kantakortti PDFs)
+// ============================================================================
+// A document is a NOTE notice whose <media> names the file, so Sukuohjelmisto still reads it as
+// an ordinary note. The files live in DOC_DIR in the repo, next to a local XML or in the photo folder.
+const DOC_DIR = 'asiakirjat';
+const DOC_ACCEPT = '.pdf,application/pdf';
+const isDocEvent = (ev) => ev.tag === 'NOTE' && !!ev.mediafilename;
+const docTitle = (ev) => ev.mediatitle || ev.notetext || ev.mediafilename;
+const docUrlCache = new Map();
+
+async function storeDocument(store, base, ext, bytes){
+  if (store === 'electron'){
+    const r = await window.electronAPI.addDocument({ base, ext, data: bytes });
+    if (r.error) throw new Error(r.error);
+    return r.name;
+  }
+  if (store === 'github'){
+    const cfg = ghSettings(), token = ghToken();
+    if (!cfg || !token) throw new Error(t('ghNeedToken'));
+    const docs = state.gh.docs || (state.gh.docs = new Map());
+    const name = await uniqueName(base, ext, n => docs.has(n.toLowerCase()));
+    docs.set(name.toLowerCase(), await ghClient(cfg, token).writeBytes(ghJoin(DOC_DIR, name), bytes, null, `Sukupuu: lisätty tiedosto ${name}`));
+    return name;
+  }
+  if (await state.photoDirHandle.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error(t('photoNoStore'));
+  const dir = await state.photoDirHandle.getDirectoryHandle(DOC_DIR, { create: true });
+  const name = await uniqueName(base, ext, n => dir.getFileHandle(n).then(() => true, () => false));
+  const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
+  await w.write(bytes);
+  await w.close();
+  return name;
+}
+
+async function addDocumentTo(personId){
+  const store = photoStore();
+  if (!store){ alert(t('photoNoStore')); return; }
+  const file = await pickFile(DOC_ACCEPT);
+  const p = file && state.g && state.g.persons.get(personId);
+  if (!p) return;
+  const title = (prompt(t('docTitlePrompt'), t('docDefaultTitle')) || '').trim();
+  if (!title) return;
+  const ext = (file.name.split('.').pop() || 'pdf').toLowerCase();
+  toast(t('docUploading'));
+  let name;
+  try {
+    const base = [photoBaseName(p, personId), fileSlug(title)].filter(Boolean).join('_');
+    name = await storeDocument(store, base, ext, new Uint8Array(await file.arrayBuffer()));
+  } catch (e){
+    alert(t('docAddFailed', { e: e.status ? ghErrorText(e) : e.message }));
+    return;
+  }
+  pushUndo();
+  state.g.addEvent(personId, { tag: 'NOTE', notetext: title, mediafilename: name, mediatitle: title });
+  render();
+  toast(t('docAdded', { p: name }));
+}
+
+async function docUrl(name){
+  if (docUrlCache.has(name)) return docUrlCache.get(name);
+  let blob;
+  if (state.gh){
+    const cfg = ghSettings(), token = ghToken();
+    const sha = state.gh.docs && state.gh.docs.get(name.toLowerCase());
+    if (!cfg || !token || !sha) return null;
+    blob = new Blob([await ghClient(cfg, token).blob(sha)], { type: 'application/pdf' });
+  } else if (state.photoDirHandle){
+    try { blob = await (await (await state.photoDirHandle.getDirectoryHandle(DOC_DIR)).getFileHandle(name)).getFile(); }
+    catch { return null; }
+  } else return null;
+  const url = URL.createObjectURL(blob);
+  docUrlCache.set(name, url);
+  return url;
+}
+
+async function openDocument(name){
+  if (window.electronAPI){
+    const r = await window.electronAPI.openDocument(name);
+    if (r.error) alert(r.error);
+    return;
+  }
+  // Open the tab before the download: browsers only allow pop-ups straight from the click.
+  const win = window.open('', '_blank');
+  let url = null;
+  try { url = await docUrl(name); } catch (e){ console.error(e); }
+  if (!url){
+    if (win) win.close();
+    alert(t('docMissing', { file: name }));
+    return;
+  }
+  if (win) win.location.href = url;
+  else location.href = url;
+}
+
+function docLinkHtml(ev){
+  return `<button class="doc-link" data-doc="${escapeAttr(ev.mediafilename)}">📄 ${escapeHtml(docTitle(ev))}</button>`;
 }
 
 // ============================================================================
@@ -3144,10 +3268,11 @@ async function ghOpen(){
   if (await maybeDiscard() === false) return;
   try {
     const c = ghClient(cfg, token);
-    const [{ text, sha }, photos] = await Promise.all([c.readText(cfg.path), c.listDir(cfg.photoPath)]);
+    const [{ text, sha }, photos, docs] = await Promise.all([c.readText(cfg.path), c.listDir(cfg.photoPath), c.listDir(DOC_DIR)]);
     photoCache.clear();
+    docUrlCache.clear();
     state.fileHandle = null;
-    loadXml(text, ghBaseName(cfg.path), { sha, photos: ghPhotoMap(photos) });
+    loadXml(text, ghBaseName(cfg.path), { sha, photos: ghPhotoMap(photos), docs: ghPhotoMap(docs) });
     if (state.gh) localStorage.setItem(GH_ACTIVE, '1');
   } catch (e){
     alert(t('ghOpenFailed', { e: ghErrorText(e) }));
@@ -3187,7 +3312,7 @@ async function ghUpload(){
     const existing = await c.fileSha(cfg.path);
     if (existing && !confirm(t('ghReplace', { p: cfg.path }))) return;
     const sha = await c.writeText(cfg.path, serializeXml(state.g.parsed), existing, `Sukupuu: lisätty ${ghBaseName(cfg.path)}`);
-    state.gh = { sha, photos: ghPhotoMap(await c.listDir(cfg.photoPath)) };
+    state.gh = { sha, photos: ghPhotoMap(await c.listDir(cfg.photoPath)), docs: ghPhotoMap(await c.listDir(DOC_DIR)) };
     state.fileHandle = null;
     state.filename = ghBaseName(cfg.path);
     localStorage.setItem(GH_ACTIVE, '1');
