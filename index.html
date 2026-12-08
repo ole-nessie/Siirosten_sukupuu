@@ -2222,6 +2222,32 @@ function doAddRelation(action, focusId, otherId, alreadyPushed){
 // ============================================================================
 // MODALS
 // ============================================================================
+// window.prompt() does nothing in Electron, so text questions use this modal instead.
+function textModal(title, value){
+  return new Promise(resolve => {
+    const bg = document.createElement('div');
+    bg.className = 'modal-bg';
+    bg.innerHTML = `<div class="modal">
+      <h3>${escapeHtml(title)}</h3>
+      <div class="field"><input type="text" value="${escapeAttr(value)}"></div>
+      <div class="actions">
+        <button data-act="cancel">${escapeHtml(t('cancel'))}</button>
+        <button data-act="ok" class="primary">OK</button>
+      </div></div>`;
+    document.body.appendChild(bg);
+    const input = bg.querySelector('input');
+    const done = (v) => { bg.remove(); resolve(v); };
+    input.focus(); input.select();
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') done(input.value.trim());
+      else if (e.key === 'Escape') done(null);
+    });
+    bg.addEventListener('click', (e) => {
+      if (e.target === bg || e.target.dataset.act === 'cancel') done(null);
+      else if (e.target.dataset.act === 'ok') done(input.value.trim());
+    });
+  });
+}
 function confirmModal(title, body){
   return new Promise(resolve => {
     const bg = document.createElement('div');
@@ -2723,7 +2749,7 @@ async function addDocumentTo(personId){
   const file = await pickFile(DOC_ACCEPT);
   const p = file && state.g && state.g.persons.get(personId);
   if (!p) return;
-  const title = (prompt(t('docTitlePrompt'), t('docDefaultTitle')) || '').trim();
+  const title = await textModal(t('docTitlePrompt'), t('docDefaultTitle'));
   if (!title) return;
   const ext = (file.name.split('.').pop() || 'pdf').toLowerCase();
   toast(t('docUploading'));
